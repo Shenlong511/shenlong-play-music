@@ -18,7 +18,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
-import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -41,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
@@ -152,6 +152,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -527,39 +528,17 @@ class LastPlayedSettings(private val context: Context) {
 }
 
 // ---------------------------------------------------------------------------
-// Estilo de visualización (DataStore, v1.2): 4 estilos sobre los mismos
-// datos FFT del VisualizerManager. Se guarda el nombre elegido y se
-// aplica tanto en la tarjeta "Sonando ahora" como a pantalla completa.
+// Estilo de visualización (DataStore, v1.2): 20 estilos (v2.6, ver
+// Visualizers.kt) sobre los datos del AudioAnalyzer. Se guarda el nombre
+// elegido y se aplica tanto en la tarjeta "Sonando ahora" como a pantalla
+// completa.
 // ---------------------------------------------------------------------------
-
-val VisualizerStyleOptions: List<Pair<String, String>> = listOf(
-    "Barras neón" to "28 barras de colores neón, como el reproductor de Windows.",
-    "Onda" to "Una línea de onda continua que sigue la música.",
-    "Círculo" to "Barras en círculo alrededor del centro.",
-    "Espejo" to "Barras espejo con puntos, arriba y abajo del centro.",
-    "Pulso neón" to "Barras anchas neón con brillo, que laten con la música.",
-    "Anillo aurora" to "Anillo de luz que respira con la música, como una aurora.",
-    "Vinilo neón" to "Disco de vinilo con anillo neón que gira con el ritmo.",
-    "Partículas neón" to "Partículas de colores que brillan y flotan con la música.",
-    "Ecualizador analógico" to "Barras por segmentos, como un ecualizador de estudio.",
-    "Onda doble" to "Dos ondas neón espejo, una arriba y otra abajo.",
-    "Espectro neón" to "Barras neón con la punta brillante, como un espectro.",
-    "Estrellas neón" to "Cielo de estrellas neón que parpadean con la música.",
-    "Fuego neón" to "Barras de fuego: amarillo, naranja y rojo según la fuerza.",
-    "Cascada neón" to "Columnas neón con estela que cae, como una cascada.",
-    "Columnas" to "Columnas blancas finas, sencillas y elegantes.",
-    "Puntos" to "Puntos en fila que crecen y se achican con la música.",
-    "Montañas" to "Silueta de montañas que sube y baja con la música.",
-    "Olas" to "Ola suave que se mueve con la música.",
-    "Espiral" to "Espiral de puntos neón que gira con el ritmo.",
-    "Bloques" to "Cuadrícula de bloques que se encienden con la música."
-)
 
 class VisualizerSettings(private val context: Context) {
     private val styleKey = stringPreferencesKey("visualizer_style")
 
     val styleFlow: Flow<String> =
-        context.dataStore.data.map { it[styleKey] ?: "Barras neón" }
+        context.dataStore.data.map { it[styleKey] ?: DefaultVisualizerStyle }
 
     suspend fun save(style: String) {
         context.dataStore.edit { prefs -> prefs[styleKey] = style }
@@ -639,129 +618,6 @@ object EqManager {
     fun setBass(strength: Int) {
         lastBass = strength.coerceIn(0, 1000)
         try { bassBoost?.setStrength(lastBass.toShort()) } catch (e: Exception) { }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Visualizador de audio estilo Windows Media Player: barras verticales
-// de colores neón que suben y bajan al ritmo de la música.
-// Usa android.media.audiofx.Visualizer sobre el MISMO audioSessionId de
-// ExoPlayer que ya usa el ecualizador, así que no interfiere con él.
-// No necesita el permiso RECORD_AUDIO: el Visualizer lee la salida de
-// audio de la propia app a través de su audioSessionId.
-// Si el Visualizer no está disponible en el dispositivo (o devuelve un
-// error), no rompe la app: se activa el modo de respaldo, con barras
-// animadas suaves, y la música sigue sonando normal.
-// ---------------------------------------------------------------------------
-
-object VisualizerManager {
-    const val BAR_COUNT = 28
-    private const val MIN_LEVEL = 0.06f
-
-    private var visualizer: Visualizer? = null
-    private var playing: Boolean = false
-    private val smoothed = FloatArray(BAR_COUNT) { MIN_LEVEL }
-
-    private val _levels = MutableStateFlow(List(BAR_COUNT) { MIN_LEVEL })
-    val levels: StateFlow<List<Float>> = _levels.asStateFlow()
-
-    private val _fallback = MutableStateFlow(false)
-    /** true cuando el Visualizer real no está disponible y hay que animar. */
-    val fallback: StateFlow<Boolean> = _fallback.asStateFlow()
-
-    fun attach(audioSessionId: Int) {
-        release()
-        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
-        try {
-            val range = Visualizer.getCaptureSizeRange()
-            val captureSize = range[1].coerceIn(range[0], 1024)
-            val viz = Visualizer(audioSessionId)
-            viz.captureSize = captureSize
-            viz.setDataCaptureListener(
-                object : Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(
-                        visualizer: Visualizer?,
-                        waveform: ByteArray?,
-                        samplingRate: Int
-                    ) {
-                        // Solo se usa FFT; la forma de onda se ignora.
-                    }
-
-                    override fun onFftDataCapture(
-                        visualizer: Visualizer?,
-                        fft: ByteArray?,
-                        samplingRate: Int
-                    ) {
-                        if (fft == null || !playing) return
-                        updateLevelsFromFft(fft)
-                    }
-                },
-                Visualizer.getMaxCaptureRate() / 2,
-                false,
-                true
-            )
-            viz.enabled = playing
-            visualizer = viz
-            _fallback.value = false
-        } catch (e: Exception) {
-            // Visualizer no disponible en este dispositivo: respaldo animado.
-            release()
-            _fallback.value = true
-        }
-    }
-
-    /** Pausa o reanuda la captura: en pausa las barras caen al mínimo. */
-    fun setPlaying(isPlaying: Boolean) {
-        playing = isPlaying
-        try { visualizer?.enabled = isPlaying } catch (e: Exception) { }
-        if (!isPlaying) {
-            for (i in smoothed.indices) smoothed[i] = MIN_LEVEL
-            _levels.value = List(BAR_COUNT) { MIN_LEVEL }
-        }
-    }
-
-    fun release() {
-        try { visualizer?.enabled = false } catch (e: Exception) { }
-        try { visualizer?.release() } catch (e: Exception) { }
-        visualizer = null
-        for (i in smoothed.indices) smoothed[i] = MIN_LEVEL
-        _levels.value = List(BAR_COUNT) { MIN_LEVEL }
-    }
-
-    /**
-     * Convierte la FFT en 28 alturas de barra (0.06 a 1.0).
-     * Los bins se reparten en escala logarítmica, como en los
-     * visualizadores clásicos: más detalle en los graves.
-     */
-    private fun updateLevelsFromFft(fft: ByteArray) {
-        val bins = fft.size / 2
-        if (bins < 2) return
-        val next = FloatArray(BAR_COUNT)
-        for (bar in 0 until BAR_COUNT) {
-            val start = (bins * Math.pow(
-                bar.toDouble() / BAR_COUNT, 1.6
-            )).toInt().coerceIn(0, bins - 1)
-            val end = (bins * Math.pow(
-                (bar + 1).toDouble() / BAR_COUNT, 1.6
-            )).toInt().coerceIn(start + 1, bins)
-            var maxMag = 0f
-            var i = start
-            while (i < end) {
-                val re = fft[2 * i].toInt()
-                val im = fft[2 * i + 1].toInt()
-                val mag = sqrt((re * re + im * im).toFloat())
-                if (mag > maxMag) maxMag = mag
-                i++
-            }
-            // Escala logarítmica: mag típica 0..~130 -> nivel 0..1.
-            val target = (ln(1f + maxMag / 12f) / ln(1f + 130f / 12f))
-                .coerceIn(MIN_LEVEL, 1f)
-            // Suavizado: sube rápido, baja despacio (efecto de caída).
-            smoothed[bar] = if (target > smoothed[bar]) target
-            else (smoothed[bar] * 0.82f + target * 0.18f).coerceAtLeast(MIN_LEVEL)
-            next[bar] = smoothed[bar]
-        }
-        _levels.value = next.toList()
     }
 }
 
@@ -971,6 +827,42 @@ object PlayerManager {
         return true
     }
 
+    // (v2.6) Tamaño REAL del video que reporta ExoPlayer (ya con la
+    // rotación y la proporción de píxel aplicadas). Los datos de
+    // MediaStore (VideoItem.width/height) no siempre traen la rotación:
+    // un video grabado en vertical podía salir estirado o con bandas.
+    private val _videoSize = MutableStateFlow(Pair(0, 0))
+    val videoSize: StateFlow<Pair<Int, Int>> = _videoSize.asStateFlow()
+
+    // (v2.6) Orden del modo aleatorio. Antes el botón "siguiente" elegía
+    // una canción al azar por su cuenta, pero ExoPlayer también tenía su
+    // propio orden aleatorio: al terminar una canción sonaba una distinta
+    // a la que habría dado el botón. Ahora hay un solo orden, compartido.
+    private var shuffleOrder: IntArray = IntArray(0)
+
+    private fun rebuildShuffle(first: Int) {
+        val p = player ?: return
+        val n = playlist.size
+        if (n == 0 || p.mediaItemCount != n) {
+            shuffleOrder = IntArray(0)
+            return
+        }
+        val start = first.coerceIn(0, n - 1)
+        val rest = (0 until n).filter { it != start }.shuffled()
+        shuffleOrder = (listOf(start) + rest).toIntArray()
+        ShuffleHelper.apply(p, shuffleOrder)
+    }
+
+    /** Publica de nuevo el widget de la pantalla principal (v2.6). */
+    private fun refreshWidget() {
+        val ctx = appContext ?: return
+        try {
+            MusicWidget.updateAll(ctx)
+        } catch (e: Exception) {
+            // Sin widget en la pantalla principal no hay nada que actualizar.
+        }
+    }
+
     fun pause() {
         player?.pause()
     }
@@ -1006,7 +898,11 @@ object PlayerManager {
         _positionMs.value = 0L
         _durationMs.value = 0L
         _isPlaying.value = false
-        VisualizerManager.setPlaying(false)
+        _videoSize.value = Pair(0, 0)
+        shuffleOrder = IntArray(0)
+        player?.shuffleModeEnabled = false
+        AudioAnalyzer.clear()
+        refreshWidget()
     }
 
     /** Superficie donde se dibuja el video; null = solo audio (segundo plano). */
@@ -1060,12 +956,43 @@ object PlayerManager {
         if (player != null) return
         val appContext = context.applicationContext
         this.appContext = appContext
-        player = ExoPlayer.Builder(appContext).build().apply {
+        // (v2.6) El reproductor usa VizRenderersFactory (analizador de
+        // audio para las visualizaciones, sin permiso de micrófono) y
+        // maneja el foco de audio: se pausa solo con una llamada u otra
+        // app, y también al desconectar los audífonos (antes seguía
+        // sonando por la bocina). WAKE_MODE_LOCAL mantiene el procesador
+        // despierto con la pantalla apagada.
+        player = ExoPlayer.Builder(appContext, VizRenderersFactory(appContext))
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build().apply {
+            setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     _isPlaying.value = isPlaying
                     _durationMs.value = duration
-                    VisualizerManager.setPlaying(isPlaying)
+                    refreshWidget()
+                }
+
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        val ratio = if (videoSize.pixelWidthHeightRatio > 0f)
+                            videoSize.pixelWidthHeightRatio else 1f
+                        var w = Math.round(videoSize.width * ratio)
+                        var h = videoSize.height
+                        if (videoSize.unappliedRotationDegrees == 90 ||
+                            videoSize.unappliedRotationDegrees == 270
+                        ) {
+                            val tmp = w; w = h; h = tmp
+                        }
+                        _videoSize.value = Pair(w, h)
+                    }
                 }
 
                 override fun onPlaybackStateChanged(state: Int) {
@@ -1108,7 +1035,11 @@ object PlayerManager {
                         return
                     }
                     if (_shuffle.value) {
-                        val nextIdx = (playlist.indices - currentIndex).randomOrNull()
+                        // (v2.6) Tras un error sigue el orden aleatorio compartido.
+                        if (shuffleOrder.size != playlist.size) rebuildShuffle(currentIndex)
+                        val pos = shuffleOrder.indexOf(currentIndex)
+                        val nextIdx = if (pos >= 0 && pos < shuffleOrder.size - 1) shuffleOrder[pos + 1]
+                            else (playlist.indices - currentIndex).randomOrNull()
                         if (nextIdx != null) {
                             p.seekTo(nextIdx, 0)
                             p.prepare()
@@ -1159,6 +1090,7 @@ object PlayerManager {
                     // trabada en la anterior. Aquí la canción ya está
                     // actualizada, así que la notificación sale con el
                     // paisaje que toca, en la barra y en el bloqueo.
+                    refreshWidget()
                     MusicService.start(appContext)
                 }
             })
@@ -1175,10 +1107,11 @@ object PlayerManager {
                         ) {
                             attachedSessionId = p.audioSessionId
                             EqManager.attach(p.audioSessionId)
-                            VisualizerManager.attach(p.audioSessionId)
                         }
                     }
-                    delay(500)
+                    // (v2.6) Más seguido al sonar (barra de progreso más
+                    // fluida) y más espaciado en pausa (menos batería).
+                    delay(if (_isPlaying.value) 250L else 600L)
                 }
             }
         }
@@ -1230,6 +1163,13 @@ object PlayerManager {
                 .build()
         }
         p.setMediaItems(items, currentIndex, 0)
+        // (v2.6) Un solo orden aleatorio, compartido con ExoPlayer.
+        if (_shuffle.value) {
+            rebuildShuffle(currentIndex)
+            p.shuffleModeEnabled = true
+        } else {
+            p.shuffleModeEnabled = false
+        }
         p.prepare()
         p.play()
         _currentSong.value = songs[currentIndex]
@@ -1237,6 +1177,7 @@ object PlayerManager {
         // (v2.0) Se guarda lo último que sonó, por si se cierra la app
         // por completo y hay que recuperar la carátula al volver.
         persistLastPlayed(songs[currentIndex], null)
+        refreshWidget()
         MusicService.start(context)
     }
 
@@ -1282,6 +1223,10 @@ object PlayerManager {
                 .build()
         }
         p.setMediaItems(items, currentVideoIndex, 0)
+        // (v2.6) El aleatorio es solo de música: en videos ExoPlayer
+        // avanzaba en un orden al azar mientras el botón iba en orden.
+        p.shuffleModeEnabled = false
+        shuffleOrder = IntArray(0)
         p.prepare()
         p.play()
         _currentVideo.value = allVideos[currentVideoIndex]
@@ -1338,7 +1283,16 @@ object PlayerManager {
         }
         if (playlist.isEmpty()) return
         if (_shuffle.value) {
-            val nextIdx = (playlist.indices - currentIndex).randomOrNull() ?: return
+            if (shuffleOrder.size != playlist.size) rebuildShuffle(currentIndex)
+            val pos = shuffleOrder.indexOf(currentIndex)
+            val nextIdx = if (pos >= 0 && pos < shuffleOrder.size - 1) {
+                shuffleOrder[pos + 1]
+            } else {
+                // Se acabó el orden: se vuelve a mezclar y sigue sonando.
+                val nx = (playlist.indices - currentIndex).randomOrNull() ?: currentIndex
+                rebuildShuffle(nx)
+                nx
+            }
             p.seekTo(nextIdx, 0)
         } else {
             // (v2.5) Avance por índice directo, como en los videos: con
@@ -1363,6 +1317,12 @@ object PlayerManager {
         if (playlist.isEmpty()) return
         if (p.currentPosition > 3000) {
             p.seekTo(0)
+        } else if (_shuffle.value) {
+            if (shuffleOrder.size != playlist.size) rebuildShuffle(currentIndex)
+            val pos = shuffleOrder.indexOf(currentIndex)
+            if (pos > 0) p.seekTo(shuffleOrder[pos - 1], 0)
+            else if (_repeatMode.value == 1 && shuffleOrder.isNotEmpty()) p.seekTo(shuffleOrder.last(), 0)
+            else p.seekTo(0)
         } else {
             val prevIdx = if (currentIndex > 0) currentIndex - 1
                 else if (_repeatMode.value == 1) playlist.size - 1 else return
@@ -1379,7 +1339,15 @@ object PlayerManager {
 
     fun toggleShuffle() {
         _shuffle.value = !_shuffle.value
-        player?.shuffleModeEnabled = _shuffle.value
+        val p = player ?: return
+        // (v2.6) Solo aplica a música; en video el botón se queda marcado
+        // pero no cambia el orden de los videos.
+        if (_shuffle.value && _currentVideo.value == null && playlist.isNotEmpty()) {
+            rebuildShuffle(currentIndex)
+            p.shuffleModeEnabled = true
+        } else {
+            p.shuffleModeEnabled = false
+        }
     }
 
     fun cycleRepeat() {
@@ -1782,7 +1750,7 @@ fun ShenlongPlayMusicApp() {
     val rotationSettings = remember { RotationSettings(context) }
     var rotationAllowed by remember { mutableStateOf(true) }
     val visualizerSettings = remember { VisualizerSettings(context) }
-    var vizStyle by remember { mutableStateOf("Barras neón") }
+    var vizStyle by remember { mutableStateOf(DefaultVisualizerStyle) }
     var showVizStyleDialog by remember { mutableStateOf(false) }
     // Orientación: para la visualización a pantalla completa.
     val configuration = LocalConfiguration.current
@@ -1855,12 +1823,6 @@ fun ShenlongPlayMusicApp() {
     val shuffle by PlayerManager.shuffle.collectAsState()
     val repeatMode by PlayerManager.repeatMode.collectAsState()
 
-    // Al salir de la app se libera el Visualizer (sin fugas) junto con
-    // el resto del reproductor.
-    DisposableEffect(Unit) {
-        onDispose { VisualizerManager.release() }
-    }
-
     // Cargar ajustes del ecualizador guardados y aplicarlos.
     LaunchedEffect(Unit) {
         eqEnabled = eqSettings.enabledFlow.first()
@@ -1876,7 +1838,10 @@ fun ShenlongPlayMusicApp() {
         folderColorName = folderColorSettings.colorNameFlow.first()
         folderTransparency = folderColorSettings.transparencyFlow.first()
         rotationAllowed = rotationSettings.allowedFlow.first()
-        vizStyle = visualizerSettings.styleFlow.first()
+        // (v2.6) Si el estilo guardado ya no existe, se usa el de siempre.
+        vizStyle = visualizerSettings.styleFlow.first().let { saved ->
+            if (VisualizerStyleOptions.any { it.first == saved }) saved else DefaultVisualizerStyle
+        }
         EqManager.setEnabled(eqEnabled)
         if (eqEnabled) {
             EqManager.applyLevels(eqBands)
@@ -2135,6 +2100,10 @@ fun ShenlongPlayMusicApp() {
     // En horizontal, la visualización ocupa TODA la pantalla: nada de
     // listas ni encabezado, solo el visualizador con sus controles.
     if (isLandscape) {
+        // (v2.6) Atrás en la visualización horizontal vuelve a vertical
+        // (antes cerraba la app, porque el BackHandler de la pantalla
+        // principal queda fuera de esta rama).
+        BackHandler { rotateToPortrait() }
         FullscreenVisualizer(
             song = currentSong,
             isPlaying = isPlaying,
@@ -3600,7 +3569,19 @@ fun ShenlongPlayMusicApp() {
                 onDismissRequest = { showVizStyleDialog = false },
                 title = { Text("Visualización", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
                 text = {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                  Column {
+                    // (v2.6) Vista previa en vivo del estilo elegido.
+                    VisualizerBars(
+                        isPlaying = isPlaying,
+                        style = vizStyle,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                    ) {
                         Text(
                             text = "Elige cómo se ve la música:",
                             fontSize = 14.sp,
@@ -3648,6 +3629,7 @@ fun ShenlongPlayMusicApp() {
                             }
                         }
                     }
+                  }
                 },
                 confirmButton = {
                     TextButton(onClick = {
@@ -3746,543 +3728,6 @@ fun ActionIconButton(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Visualizador estilo Windows Media Player: 28 barras verticales de
-// colores neón sobre fondo oscuro, que suben y bajan al ritmo real de
-// la música (FFT del Visualizer). En pausa quedan en mínimo; si el
-// Visualizer no existe en el dispositivo, se animan suaves como respaldo.
-// ---------------------------------------------------------------------------
-
-@Composable
-fun VisualizerBars(
-    isPlaying: Boolean,
-    style: String = "Barras neón",
-    fullscreen: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    val levels by VisualizerManager.levels.collectAsState()
-    val fallback by VisualizerManager.fallback.collectAsState()
-
-    // Tiempo animado solo para el modo de respaldo (sin Visualizer real).
-    val transition = rememberInfiniteTransition(label = "visualizer-fallback")
-    val time by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "visualizer-time"
-    )
-
-    // Nivel de cada barra (0.06 a 1.0): real por FFT, o animado suave si
-    // el Visualizer no existe en el dispositivo.
-    fun levelAt(i: Int): Float {
-        return if (fallback) {
-            if (isPlaying) {
-                (0.25f + 0.30f * sin(time + i * 0.55f).toFloat() +
-                    0.18f * sin(time * 1.7f + i * 1.3f).toFloat())
-                    .coerceIn(0.06f, 1f)
-            } else {
-                0.06f
-            }
-        } else {
-            levels.getOrElse(i) { 0.06f }
-        }
-    }
-
-    // Número casi aleatorio pero fijo por índice (0 a 1): para las
-    // partículas y las estrellas, que no cambien de lugar a cada cuadro.
-    fun pseudo(i: Int, salt: Int): Float {
-        val r = sin(i * 12.9898f + salt * 78.233f) * 43758.5453f
-        return (r % 1f + 1f) % 1f
-    }
-
-    val canvasModifier = if (fullscreen) {
-        modifier.fillMaxSize().background(Color.Black)
-    } else {
-        modifier
-            .fillMaxWidth()
-            .height(96.dp)
-            .background(Color(0xFF101018), RoundedCornerShape(12.dp))
-    }
-    Canvas(modifier = canvasModifier) {
-        val count = VisualizerManager.BAR_COUNT
-        when (style) {
-            "Onda" -> {
-                // Línea de onda continua (con su espejo tenue abajo).
-                val midY = size.height / 2f
-                val amp = size.height * 0.45f
-                var prevTop: Offset? = null
-                var prevBottom: Offset? = null
-                for (i in 0 until count) {
-                    val x = if (count > 1) size.width * i / (count - 1) else 0f
-                    val yTop = midY - levelAt(i) * amp
-                    val yBottom = midY + levelAt(i) * amp
-                    val top = Offset(x, yTop)
-                    val bottom = Offset(x, yBottom)
-                    if (prevTop != null && prevBottom != null) {
-                        drawLine(
-                            color = NeonColors[i % NeonColors.size],
-                            start = prevTop,
-                            end = top,
-                            strokeWidth = 3.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            color = NeonColors[i % NeonColors.size].copy(alpha = 0.35f),
-                            start = prevBottom,
-                            end = bottom,
-                            strokeWidth = 3.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-                    prevTop = top
-                    prevBottom = bottom
-                }
-            }
-            "Círculo" -> {
-                // Barras en círculo alrededor del centro.
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val baseR = minOf(size.width, size.height) * 0.16f
-                val maxLen = minOf(size.width, size.height) * 0.32f
-                val stroke = (minOf(size.width, size.height) / count * 0.55f)
-                    .coerceAtLeast(4.dp.toPx())
-                for (i in 0 until count) {
-                    val angle = (2 * PI * i / count - PI / 2).toFloat()
-                    val dir = Offset(cos(angle), sin(angle))
-                    val start = center + dir * baseR
-                    val end = center + dir * (baseR + levelAt(i) * maxLen)
-                    drawLine(
-                        color = NeonColors[i % NeonColors.size],
-                        start = start,
-                        end = end,
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-            "Espejo" -> {
-                // Barras espejo con puntos: arriba y abajo del centro.
-                val midY = size.height / 2f
-                val barWidth = size.width / count
-                val gap = 2.dp.toPx()
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val halfH = (level * size.height / 2f).coerceAtLeast(2.dp.toPx())
-                    val color = NeonColors[i % NeonColors.size]
-                    val x = i * barWidth + gap / 2
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(x, midY - halfH),
-                        size = Size(barWidth - gap, halfH),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = color.copy(alpha = 0.6f),
-                        topLeft = Offset(x, midY),
-                        size = Size(barWidth - gap, halfH),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                    )
-                    drawCircle(
-                        color = color,
-                        radius = 3.dp.toPx(),
-                        center = Offset(x + (barWidth - gap) / 2, midY - halfH)
-                    )
-                }
-            }
-            "Pulso neón" -> {
-                // Barras anchas neón con brillo: una barra ancha tenue
-                // detrás y el núcleo sólido delante, que laten.
-                val barWidth = size.width / count
-                val gap = 2.dp.toPx()
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val barHeight = (level * size.height).coerceAtLeast(2.dp.toPx())
-                    val color = NeonColors[i % NeonColors.size]
-                    val x = i * barWidth + gap / 2
-                    drawRoundRect(
-                        color = color.copy(alpha = 0.25f),
-                        topLeft = Offset(x, size.height - barHeight),
-                        size = Size(barWidth - gap, barHeight),
-                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
-                    )
-                    val coreW = (barWidth - gap) * 0.45f
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(x + (barWidth - gap - coreW) / 2, size.height - barHeight),
-                        size = Size(coreW, barHeight),
-                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                    )
-                }
-            }
-            "Anillo aurora" -> {
-                // Anillo de luz que respira: arcos de colores alrededor
-                // del centro, más largos y brillantes con la música.
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val baseR = minOf(size.width, size.height) * 0.30f
-                val sweep = 360f / count
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val radius = baseR + level * baseR * 0.45f
-                    val strokeW = 4.dp.toPx() + level * 8.dp.toPx()
-                    drawArc(
-                        color = NeonColors[i % NeonColors.size].copy(alpha = 0.55f + level * 0.45f),
-                        startAngle = i * sweep - 90f,
-                        sweepAngle = sweep * 0.75f,
-                        useCenter = false,
-                        topLeft = Offset(center.x - radius, center.y - radius),
-                        size = Size(radius * 2, radius * 2),
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                    )
-                }
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.8f),
-                    radius = 4.dp.toPx(),
-                    center = center
-                )
-            }
-            "Vinilo neón" -> {
-                // Disco de vinilo con anillo neón: el anillo late con
-                // la música y cambia de color con la fuerza.
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val discR = minOf(size.width, size.height) * 0.34f
-                val avg = (0 until count).sumOf { levelAt(it).toDouble() }.toFloat() / count
-                drawCircle(color = Color(0xFF1A1A22), radius = discR, center = center)
-                for (g in 1..3) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.12f),
-                        radius = discR * g / 4f,
-                        center = center,
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-                }
-                drawCircle(
-                    color = NeonColors[(avg * 7).toInt().coerceIn(0, 6)],
-                    radius = discR * (1.02f + avg * 0.12f),
-                    center = center,
-                    style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
-                )
-                drawCircle(color = NeonPink, radius = discR * 0.28f, center = center)
-                drawCircle(color = Color.White, radius = 2.dp.toPx(), center = center)
-            }
-            "Partículas neón" -> {
-                // Partículas de colores que flotan y brillan con la música.
-                val dots = 42
-                for (k in 0 until dots) {
-                    val px = pseudo(k, 1) * size.width
-                    val py = pseudo(k, 2) * size.height
-                    val level = levelAt(k % count)
-                    val radius = 2.dp.toPx() + level * 7.dp.toPx()
-                    drawCircle(
-                        color = NeonColors[k % NeonColors.size].copy(alpha = 0.35f + level * 0.65f),
-                        radius = radius,
-                        center = Offset(px, py)
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = level * 0.5f),
-                        radius = radius * 0.35f,
-                        center = Offset(px, py)
-                    )
-                }
-            }
-            "Ecualizador analógico" -> {
-                // Barras por segmentos, como un ecualizador de estudio:
-                // los segmentos se encienden según la fuerza.
-                val segments = 8
-                val barWidth = size.width / count
-                val gap = 2.dp.toPx()
-                val segH = size.height / segments
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val lit = (level * segments).toInt().coerceIn(0, segments)
-                    val color = NeonColors[i % NeonColors.size]
-                    val x = i * barWidth + gap / 2
-                    for (s in 0 until segments) {
-                        val top = size.height - (s + 1) * segH + 1.dp.toPx()
-                        drawRoundRect(
-                            color = if (s < lit) color else color.copy(alpha = 0.12f),
-                            topLeft = Offset(x, top),
-                            size = Size(barWidth - gap, segH - 2.dp.toPx()),
-                            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-                        )
-                    }
-                }
-                drawLine(
-                    color = Color.White.copy(alpha = 0.35f),
-                    start = Offset(0f, size.height - 1.dp.toPx()),
-                    end = Offset(size.width, size.height - 1.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-            "Onda doble" -> {
-                // Dos ondas neón espejo, una arriba y otra abajo.
-                val midY = size.height / 2f
-                val amp = size.height * 0.42f
-                var prevTop: Offset? = null
-                var prevBottom: Offset? = null
-                for (i in 0 until count) {
-                    val x = if (count > 1) size.width * i / (count - 1) else 0f
-                    val yTop = midY - levelAt(i) * amp
-                    val yBottom = midY + levelAt(i) * amp
-                    val top = Offset(x, yTop)
-                    val bottom = Offset(x, yBottom)
-                    if (prevTop != null && prevBottom != null) {
-                        drawLine(
-                            color = NeonColors[i % NeonColors.size],
-                            start = prevTop,
-                            end = top,
-                            strokeWidth = 4.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            color = NeonColors[(i + 3) % NeonColors.size].copy(alpha = 0.6f),
-                            start = prevBottom,
-                            end = bottom,
-                            strokeWidth = 4.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-                    prevTop = top
-                    prevBottom = bottom
-                }
-            }
-            "Espectro neón" -> {
-                // Barras neón con la punta brillante, como un espectro.
-                val barWidth = size.width / count
-                val gap = 2.dp.toPx()
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val barHeight = (level * size.height).coerceAtLeast(2.dp.toPx())
-                    val color = NeonColors[i % NeonColors.size]
-                    val x = i * barWidth + gap / 2
-                    drawRoundRect(
-                        color = color.copy(alpha = 0.85f),
-                        topLeft = Offset(x, size.height - barHeight),
-                        size = Size(barWidth - gap, barHeight),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = Color.White,
-                        topLeft = Offset(x, size.height - barHeight),
-                        size = Size(barWidth - gap, 4.dp.toPx()),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                    )
-                }
-            }
-            "Estrellas neón" -> {
-                // Cielo de estrellas neón que parpadean con la música.
-                val stars = 48
-                for (k in 0 until stars) {
-                    val px = pseudo(k, 3) * size.width
-                    val py = pseudo(k, 4) * size.height
-                    val level = levelAt(k % count)
-                    val twinkle = 0.35f + 0.65f * (0.5f + 0.5f * sin(time * 2f + k * 0.7f))
-                    val radius = 2.dp.toPx() + level * 4.dp.toPx()
-                    drawCircle(
-                        color = NeonColors[k % NeonColors.size].copy(alpha = twinkle),
-                        radius = radius,
-                        center = Offset(px, py)
-                    )
-                }
-            }
-            "Fuego neón" -> {
-                // Barras de fuego: amarillo, naranja y rojo según la fuerza.
-                val hot = listOf(Color(0xFFFFD600), Color(0xFFFF9100), Color(0xFFFF3D00))
-                val barWidth = size.width / count
-                val gap = 2.dp.toPx()
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val barHeight = (level * size.height).coerceAtLeast(2.dp.toPx())
-                    val color = hot[(level * 3).toInt().coerceIn(0, 2)]
-                    val x = i * barWidth + gap / 2
-                    drawRoundRect(
-                        color = color.copy(alpha = 0.3f),
-                        topLeft = Offset(x, size.height - barHeight),
-                        size = Size(barWidth - gap, barHeight),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(x + (barWidth - gap) * 0.2f, size.height - barHeight),
-                        size = Size((barWidth - gap) * 0.6f, barHeight),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                    )
-                }
-            }
-            "Cascada neón" -> {
-                // Columnas neón con estela que cae, como una cascada.
-                val barWidth = size.width / count
-                val gap = 2.dp.toPx()
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val color = NeonColors[i % NeonColors.size]
-                    val x = i * barWidth + gap / 2
-                    for (t in 0..2) {
-                        val trailLevel = (level - t * 0.22f).coerceAtLeast(0f)
-                        val h = (trailLevel * size.height * 0.55f).coerceAtLeast(0f)
-                        if (h > 1f) {
-                            drawRoundRect(
-                                color = color.copy(alpha = (0.85f - t * 0.3f).coerceAtLeast(0.05f)),
-                                topLeft = Offset(x, size.height - h - t * 6.dp.toPx()),
-                                size = Size(barWidth - gap, h),
-                                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                            )
-                        }
-                    }
-                }
-            }
-            "Columnas" -> {
-                // Columnas blancas finas, sencillas y elegantes.
-                val barWidth = size.width / count
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val barHeight = (level * size.height).coerceAtLeast(2.dp.toPx())
-                    val x = i * barWidth + barWidth / 2
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.45f + level * 0.55f),
-                        start = Offset(x, size.height),
-                        end = Offset(x, size.height - barHeight),
-                        strokeWidth = 3.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-            "Puntos" -> {
-                // Puntos en fila que crecen y se achican con la música.
-                val midY = size.height / 2f
-                val step = size.width / count
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    drawCircle(
-                        color = NeonColors[i % NeonColors.size],
-                        radius = 2.dp.toPx() + level * 9.dp.toPx(),
-                        center = Offset(i * step + step / 2, midY)
-                    )
-                }
-            }
-            "Montañas" -> {
-                // Silueta de montañas que sube y baja con la música: una
-                // cordillera tenue detrás y la principal delante.
-                val back = Path()
-                back.moveTo(0f, size.height)
-                for (i in 0 until count) {
-                    val x = size.width * i / (count - 1)
-                    val y = size.height - levelAt(count - 1 - i) * size.height * 0.55f
-                    back.lineTo(x, y)
-                }
-                back.lineTo(size.width, size.height)
-                back.close()
-                drawPath(path = back, color = NeonBlue.copy(alpha = 0.45f))
-                val path = Path()
-                path.moveTo(0f, size.height)
-                for (i in 0 until count) {
-                    val x = size.width * i / (count - 1)
-                    val y = size.height - levelAt(i) * size.height * 0.85f
-                    path.lineTo(x, y)
-                }
-                path.lineTo(size.width, size.height)
-                path.close()
-                drawPath(path = path, color = NeonPurple.copy(alpha = 0.85f))
-            }
-            "Olas" -> {
-                // Ola suave que se mueve con la música, con su cresta
-                // brillante en verde neón.
-                val midY = size.height * 0.55f
-                val amp = size.height * 0.4f
-                val path = Path()
-                path.moveTo(0f, size.height)
-                path.lineTo(0f, midY - levelAt(0) * amp)
-                for (i in 1 until count) {
-                    val x = size.width * i / (count - 1)
-                    val y = midY - levelAt(i) * amp
-                    path.lineTo(x, y)
-                }
-                path.lineTo(size.width, size.height)
-                path.close()
-                drawPath(path = path, color = NeonBlue.copy(alpha = 0.7f))
-                var prev: Offset? = null
-                for (i in 0 until count) {
-                    val x = size.width * i / (count - 1)
-                    val top = Offset(x, midY - levelAt(i) * amp)
-                    if (prev != null) {
-                        drawLine(
-                            color = NeonGreen,
-                            start = prev,
-                            end = top,
-                            strokeWidth = 3.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-                    prev = top
-                }
-            }
-            "Espiral" -> {
-                // Espiral de puntos neón que gira con el ritmo.
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val maxR = minOf(size.width, size.height) * 0.46f
-                val turns = 3
-                val dots = 72
-                for (k in 0 until dots) {
-                    val frac = k.toFloat() / dots
-                    val angle = frac * turns * 2 * PI.toFloat() + time * 0.5f
-                    val level = levelAt(k % count)
-                    val r = maxR * frac * (0.55f + level * 0.6f)
-                    val pos = center + Offset(cos(angle), sin(angle)) * r
-                    drawCircle(
-                        color = NeonColors[k % NeonColors.size].copy(alpha = 0.4f + level * 0.6f),
-                        radius = 2.dp.toPx() + level * 4.dp.toPx(),
-                        center = pos
-                    )
-                }
-            }
-            "Bloques" -> {
-                // Cuadrícula de bloques que se encienden con la música:
-                // la fila de abajo se enciende fácil y la de arriba solo
-                // con los golpes fuertes.
-                val cols = 7
-                val rows = 4
-                val cellW = size.width / cols
-                val cellH = size.height / rows
-                val gap = 3.dp.toPx()
-                for (r in 0 until rows) {
-                    for (c in 0 until cols) {
-                        val idx = (r * cols + c) % count
-                        val level = levelAt(idx)
-                        val need = 0.75f - r * 0.22f
-                        val lit = level > need
-                        drawRoundRect(
-                            color = if (lit) NeonColors[idx % NeonColors.size]
-                            else Color.White.copy(alpha = 0.08f),
-                            topLeft = Offset(c * cellW + gap, r * cellH + gap),
-                            size = Size(cellW - gap * 2, cellH - gap * 2),
-                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                        )
-                    }
-                }
-            }
-            else -> {
-                // "Barras neón": 28 barras verticales de colores neón.
-                val barWidth = size.width / count
-                val gap = 2.dp.toPx()
-                for (i in 0 until count) {
-                    val level = levelAt(i)
-                    val barHeight = (level * size.height).coerceAtLeast(2.dp.toPx())
-                    drawRoundRect(
-                        color = NeonColors[i % NeonColors.size],
-                        topLeft = Offset(
-                            x = i * barWidth + gap / 2,
-                            y = size.height - barHeight
-                        ),
-                        size = Size(barWidth - gap, barHeight),
-                        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun FullscreenVisualizer(
     song: Song?,
@@ -4356,13 +3801,12 @@ fun FullscreenVisualizer(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                Slider(
-                    value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
-                    onValueChange = { fraction ->
-                        if (durationMs > 0) onSeek((fraction * durationMs).toLong())
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                SeekSlider(
+ positionMs = positionMs,
+ durationMs = durationMs,
+ onSeek = onSeek,
+ modifier = Modifier.fillMaxWidth()
+ )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -4593,9 +4037,13 @@ fun VideoSurface(
     videoHeight: Int,
     modifier: Modifier = Modifier
 ) {
-    val aspect = if (videoWidth > 0 && videoHeight > 0) {
-        videoWidth.toFloat() / videoHeight
-    } else 16f / 9f
+    // (v2.6) Se usa el tamaño real que reporta ExoPlayer; los datos de
+    // MediaStore solo de respaldo (ver PlayerManager.videoSize).
+    val realSize by PlayerManager.videoSize.collectAsState()
+    val hasReal = realSize.first > 0 && realSize.second > 0
+    val vw = if (hasReal) realSize.first else videoWidth
+    val vh = if (hasReal) realSize.second else videoHeight
+    val aspect = if (vw > 0 && vh > 0) vw.toFloat() / vh else 16f / 9f
     // Superficie actual de ESTA pantalla (v2.3): se guarda para soltarla
     // al salir solo si sigue siendo la actual (ver
     // clearVideoSurfaceIfCurrent). Antes cada pantalla soltaba la
@@ -4612,31 +4060,38 @@ fun VideoSurface(
         val boxHeight = maxHeight
         val density = LocalDensity.current
         // Tamaño de la superficie según el modo elegido.
-        val surfaceModifier = when (mode) {
+        // (v2.6) Antes se usaba Modifier.size, que recorta el tamaño al del
+        // contenedor: en Rellenar, Ancho, Alto y Original la imagen salía
+        // aplastada en vez de recortada, y en Normal (fillMaxSize +
+        // aspectRatio) se estiraba a toda la pantalla. Ahora se calcula el
+        // tamaño exacto y requiredSize deja que se salga del contenedor
+        // (que lo recorta con clipToBounds).
+        val validBox = boxWidth.value > 0f && boxHeight.value > 0f
+        val surfaceModifier = if (!validBox) Modifier.fillMaxSize() else when (mode) {
             1 -> {
                 // Rellenar: el rectángulo más pequeño de la proporción
                 // del video que cubre toda la pantalla (recorta bordes).
                 if (boxWidth / boxHeight > aspect) {
-                    Modifier.size(boxWidth, boxWidth / aspect)
+                    Modifier.requiredSize(boxWidth, boxWidth / aspect)
                 } else {
-                    Modifier.size(boxHeight * aspect, boxHeight)
+                    Modifier.requiredSize(boxHeight * aspect, boxHeight)
                 }
             }
             2 -> {
                 // Original: tamaño real en píxeles pasado a dp.
-                val widthDp = with(density) { videoWidth.toDp() }
-                val heightDp = with(density) { videoHeight.toDp() }
-                Modifier.size(widthDp, heightDp)
+                val widthDp = with(density) { (if (vw > 0) vw else 1280).toDp() }
+                val heightDp = with(density) { (if (vh > 0) vh else 720).toDp() }
+                Modifier.requiredSize(widthDp, heightDp)
             }
             3 -> {
                 // Ancho completo: el ancho llena el contenedor; si el
                 // video es más alto, se recorta arriba y abajo.
-                Modifier.size(boxWidth, boxWidth / aspect)
+                Modifier.requiredSize(boxWidth, boxWidth / aspect)
             }
             4 -> {
                 // Alto completo: el alto llena el contenedor; si el
                 // video es más ancho, se recorta a los lados.
-                Modifier.size(boxHeight * aspect, boxHeight)
+                Modifier.requiredSize(boxHeight * aspect, boxHeight)
             }
             5 -> {
                 // Estirar: llena el contenedor estirando el video, sin
@@ -4646,7 +4101,11 @@ fun VideoSurface(
             else -> {
                 // Normal: el rectángulo más grande de la proporción del
                 // video que cabe en la pantalla (sin recortar).
-                Modifier.fillMaxSize().aspectRatio(aspect)
+                if (boxWidth / boxHeight > aspect) {
+                    Modifier.size(boxHeight * aspect, boxHeight)
+                } else {
+                    Modifier.size(boxWidth, boxWidth / aspect)
+                }
             }
         }
         AndroidView(
@@ -4779,13 +4238,12 @@ fun VideoInlinePlayer(
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
-            Slider(
-                value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
-                onValueChange = { fraction ->
-                    if (durationMs > 0) PlayerManager.seekTo((fraction * durationMs).toLong())
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
+            SeekSlider(
+ positionMs = positionMs,
+ durationMs = durationMs,
+ onSeek = { PlayerManager.seekTo(it) },
+ modifier = Modifier.fillMaxWidth()
+ )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -4971,13 +4429,12 @@ fun VideoPlayerScreen(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                Slider(
-                    value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
-                    onValueChange = { fraction ->
-                        if (durationMs > 0) PlayerManager.seekTo((fraction * durationMs).toLong())
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                SeekSlider(
+ positionMs = positionMs,
+ durationMs = durationMs,
+ onSeek = { PlayerManager.seekTo(it) },
+ modifier = Modifier.fillMaxWidth()
+ )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -5072,13 +4529,12 @@ fun NowPlayingCard(
         // de la música, encima de la barra de progreso y los controles.
         VisualizerBars(isPlaying = isPlaying, style = style)
         Spacer(modifier = Modifier.height(6.dp))
-        Slider(
-            value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
-            onValueChange = { fraction ->
-                if (durationMs > 0) onSeek((fraction * durationMs).toLong())
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
+        SeekSlider(
+ positionMs = positionMs,
+ durationMs = durationMs,
+ onSeek = onSeek,
+ modifier = Modifier.fillMaxWidth()
+ )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(text = formatTime(positionMs), fontSize = 12.sp)
             Text(text = formatTime(durationMs), fontSize = 12.sp)

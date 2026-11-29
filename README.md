@@ -26,9 +26,9 @@ la 1.5 porque hacía que la app se cerrara al abrir.)
 - Color de tarjetas y Color de fondo: color fijo (25 colores, en una fila
   con desplazamiento para que ninguno se corte) + deslizador de
   transparencia 0-100%, guardados en el teléfono (DataStore).
-- Visualización con 4 estilos (Barras neón, Onda, Círculo y Espejo),
-  elegibles en Ajustes > Visualización y guardados en el teléfono
-  (DataStore). Al girar el teléfono a horizontal, la visualización ocupa
+- Visualización con 20 estilos (ver "Novedades de la 2.6"), elegibles en
+  Ajustes > Visualización con vista previa en vivo y guardados en el
+  teléfono (DataStore). Al girar el teléfono a horizontal, la visualización ocupa
   toda la pantalla; al pulsar cualquier lugar aparecen/desaparecen los
   controles (aleatorio, anterior, play/pausa, stop, siguiente y
   repetir) y se esconden solos a los 3 segundos. En vertical hay un botón de giro (junto a la lupa y en la
@@ -179,6 +179,46 @@ la 1.5 porque hacía que la app se cerrara al abrir.)
   respaldo (sin mezclar modos: el paisaje del video viejo no sale mientras
   suena una canción nueva), y al volver a carpetas la notificación se
   vuelve a publicar con la carátula.
+
+## Novedades de la 2.6 (20 visualizaciones estilo Windows, audio real sin permiso, correcciones)
+
+**Visualizaciones**
+- 20 estilos: Espectro de onda, Gradiente líquido, Acelerador de
+  partículas, Caleidoscopio geométrico y Flujo de nebulosa (los cinco del
+  reproductor de Windows), más Barras neón, Osciloscopio, Círculo pulso,
+  Espejo, Anillos aurora, Vinilo neón, Ecualizador analógico, Fuego,
+  Espectrograma, Montañas, Olas, Galaxia espiral, Viaje estelar, Túnel
+  neón y Bloques. Brillo neón (mezcla aditiva), 60 fps.
+- El diálogo de Visualización muestra una vista previa en vivo.
+- Nuevo archivo `AudioAnalyzer.kt`: el audio se analiza dentro de
+  ExoPlayer (FFT de 2048 puntos, 64 bandas, forma de onda, graves,
+  medios, agudos y detección de golpes). **Ya no usa el Visualizer de
+  Android ni necesita permiso de micrófono.** Antes, sin ese permiso, caía
+  a una animación falsa que no seguía la música. También sirve para el
+  audio de los videos.
+- Nuevo archivo `Visualizers.kt` con los estilos. Si el estilo guardado
+  de una versión anterior ya no existe, se usa "Espectro de onda".
+
+**Errores corregidos**
+- Las barras ya no se quedan congeladas al volver a abrir la app.
+- Movimiento fluido (antes ~10 actualizaciones por segundo) y sin el
+  salto cada 1.6 s de la onda y la espiral.
+- El widget ahora se actualiza al cambiar de canción o pausar.
+- `MusicService` quita su listener al cerrarse (se acumulaban) y no
+  cierra la app si Android 12+ niega arrancar el servicio.
+- Modo aleatorio con un solo orden (ExoPlayer y botones coinciden);
+  "anterior" respeta ese orden. En videos el aleatorio no aplica.
+- Atrás en la visualización horizontal vuelve a vertical.
+- Foco de audio: se pausa con llamadas u otras apps y al desconectar los
+  audífonos.
+
+**Videos**
+- Se usa el tamaño real que reporta ExoPlayer (con rotación): los videos
+  verticales ya no salen estirados.
+- Modos Rellenar, Ancho, Alto y Original recortan en vez de aplastar la
+  imagen; Normal ya no se estira a toda la pantalla.
+- La barra de progreso salta una sola vez al soltar (antes hacía seek en
+  cada movimiento y trababa el video).
 
 ## Novedades de la 1.8 (título neón, cambio de sección, carpetas ocultas en Toda la música, visualizador inmersivo, color de carpetas, notificación sin sonido)
 

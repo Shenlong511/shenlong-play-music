@@ -3,6 +3,7 @@ package com.fran.shenlongplaymusic
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
@@ -25,6 +26,17 @@ class MusicWidget : AppWidgetProvider() {
     }
 
     companion object {
+        /**
+         * Vuelve a publicar todos los widgets (v2.6). Antes solo se
+         * actualizaban al agregarlos (onUpdate) y el título y el icono
+         * de play/pausa se quedaban viejos.
+         */
+        fun updateAll(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, MusicWidget::class.java))
+            for (id in ids) updateWidget(context, manager, id)
+        }
+
         fun updateWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
@@ -32,14 +44,15 @@ class MusicWidget : AppWidgetProvider() {
         ) {
             val views = RemoteViews(context.packageName, R.layout.widget_music)
             val song = PlayerManager.currentSong.value
+            val video = PlayerManager.currentVideo.value
             val isPlaying = PlayerManager.isPlaying.value
             views.setTextViewText(
                 R.id.widget_title,
-                song?.title ?: "Shenlong Play Music"
+                song?.title ?: video?.title ?: "Shenlong Play Music"
             )
             views.setTextViewText(
                 R.id.widget_artist,
-                song?.artist ?: "Toca ▶ para escuchar tu música"
+                song?.artist ?: (if (video != null) "Video" else "Toca ▶ para escuchar tu música")
             )
             views.setTextViewText(
                 R.id.widget_play_pause,

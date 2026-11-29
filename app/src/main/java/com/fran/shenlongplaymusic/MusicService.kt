@@ -36,10 +36,17 @@ class MusicService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, MusicService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            // (v2.6) Android 12+ no deja arrancar un servicio en primer
+            // plano desde segundo plano en algunos casos y lanza una
+            // excepción que cerraba la app; la música sigue sonando igual.
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                // Sin servicio nuevo: si ya estaba en marcha, sigue igual.
             }
         }
 
@@ -76,6 +83,10 @@ class MusicService : Service() {
     }
 
     private var mediaSession: MediaSession? = null
+    // (v2.6) Se guarda para poder quitarlo en onDestroy: antes cada
+    // arranque del servicio dejaba otro listener puesto y las
+    // notificaciones se reconstruían varias veces por cada evento.
+    private var playerListener: Player.Listener? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -106,7 +117,7 @@ class MusicService : Service() {
             mediaSession = MediaSession.Builder(this, player)
                 .setSessionActivity(sessionActivity)
                 .build()
-            player.addListener(object : Player.Listener {
+            val listener = object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     updateNotification()
                 }
@@ -117,7 +128,9 @@ class MusicService : Service() {
                 ) {
                     updateNotification()
                 }
-            })
+            }
+            player.addListener(listener)
+            playerListener = listener
         }
         createChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
@@ -151,6 +164,8 @@ class MusicService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        playerListener?.let { PlayerManager.playerOrNull()?.removeListener(it) }
+        playerListener = null
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()
