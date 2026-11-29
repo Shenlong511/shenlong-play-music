@@ -1270,6 +1270,15 @@ object PlayerManager {
     fun togglePlayPause(context: Context) {
         val p = player ?: return
         if (p.isPlaying) p.pause() else {
+            // (v2.7) Al terminar un video o la última canción, el
+            // reproductor queda en STATE_ENDED con playWhenReady aún en
+            // true: play() no hacía nada y había que regresar la barra al
+            // inicio a mano. Ahora se vuelve al principio y se reproduce.
+            if (p.playbackState == Player.STATE_ENDED) {
+                p.seekTo(p.currentMediaItemIndex, 0L)
+            } else if (p.playbackState == Player.STATE_IDLE && p.mediaItemCount > 0) {
+                p.prepare()
+            }
             p.play()
             MusicService.start(context)
         }
@@ -1692,7 +1701,13 @@ fun ShenlongPlayMusicApp() {
     // modo Normal, en vertical y en horizontal, en estilo YouTube y en
     // estilo TikTok.
     var videoResizeMode by remember { mutableStateOf(0) }
-    fun cycleVideoResizeMode() { videoResizeMode = (videoResizeMode + 1) % 6 }
+    // (v2.7) true si el usuario cambió el modo a mano con el botón de
+    // ajuste: mientras sea así, el modo automático no lo pisa.
+    var modeChosenByUser by remember { mutableStateOf(false) }
+    fun cycleVideoResizeMode() {
+        modeChosenByUser = true
+        videoResizeMode = (videoResizeMode + 1) % 6
+    }
     // Pantalla completa en vertical estilo TikTok (v2.0): los videos
     // tipo reel, que son verticales, en el reproductor en línea (franja
     // 16:9) quedaban con bandas negras a los lados o recortados mal al
@@ -1704,10 +1719,23 @@ fun ShenlongPlayMusicApp() {
     // completa sigue llevando a horizontal.
     var videoVerticalFullscreen by remember { mutableStateOf(false) }
     var resizeModeBeforeVerticalFullscreen by remember { mutableStateOf<Int?>(null) }
+    // (v2.7) Modo de entrada a la pantalla completa vertical según el
+    // video: uno vertical (tipo reel) se llena (Rellenar), pero uno
+    // horizontal (una película, un video largo) se queda en Normal. Antes
+    // todos entraban en Rellenar y los horizontales salían ampliados y
+    // recortados, y había que cambiar el modo a mano.
+    fun autoVerticalMode(): Int {
+        val real = PlayerManager.videoSize.value
+        val meta = PlayerManager.currentVideo.value
+        val w = if (real.first > 0 && real.second > 0) real.first else (meta?.width ?: 0)
+        val h = if (real.first > 0 && real.second > 0) real.second else (meta?.height ?: 0)
+        return if (w > 0 && h > 0 && w > h) 0 else 1
+    }
     fun enterVideoVerticalFullscreen() {
         if (!videoVerticalFullscreen) {
             resizeModeBeforeVerticalFullscreen = videoResizeMode
-            videoResizeMode = 1 // Rellenar: llena la pantalla sin bandas.
+            modeChosenByUser = false
+            videoResizeMode = autoVerticalMode()
         }
         videoVerticalFullscreen = true
     }
@@ -2048,6 +2076,7 @@ fun ShenlongPlayMusicApp() {
     // y en horizontal; si se está en la pantalla completa vertical
     // estilo TikTok no se toca, para que siga llenando la pantalla.
     LaunchedEffect(currentVideo) {
+        modeChosenByUser = false
         if (currentVideo == null) {
             playingVideo = null
             // (v2.0) Si se cerró el video porque empezó una canción, la
@@ -2057,6 +2086,16 @@ fun ShenlongPlayMusicApp() {
             exitVideoVerticalFullscreen()
         } else if (!videoVerticalFullscreen) {
             videoResizeMode = 0
+        }
+    }
+    // (v2.7) En la pantalla completa vertical el modo se ajusta solo al
+    // tamaño real del video (Rellenar si es vertical, Normal si es
+    // horizontal), también al pasar al video siguiente, salvo que el
+    // usuario ya lo haya cambiado a mano para este video.
+    val realVideoSize by PlayerManager.videoSize.collectAsState()
+    LaunchedEffect(currentVideo, realVideoSize, videoVerticalFullscreen) {
+        if (videoVerticalFullscreen && !modeChosenByUser && currentVideo != null) {
+            videoResizeMode = autoVerticalMode()
         }
     }
 
@@ -4411,14 +4450,19 @@ fun VideoPlayerScreen(
                         selected = true,
                         onClick = onCycleResizeMode
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    TransportIconButton(
-                        icon = Icons.Default.ScreenRotation,
-                        description = "Girar pantalla",
-                        color = Color.White,
-                        selected = true,
-                        onClick = onRotate
-                    )
+                    // (v2.7) El botón de girar solo aparece en horizontal
+                    // (ahí vuelve a vertical). En la pantalla completa
+                    // vertical estilo TikTok no tenía función.
+                    if (isLandscape) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TransportIconButton(
+                            icon = Icons.Default.ScreenRotation,
+                            description = "Girar pantalla",
+                            color = Color.White,
+                            selected = true,
+                            onClick = onRotate
+                        )
+                    }
                     Spacer(modifier = Modifier.width(6.dp))
                     TransportIconButton(
                         icon = Icons.Default.Close,

@@ -97,9 +97,9 @@ val VisualizerStyleOptions: List<Pair<String, String>> = listOf(
     S_WARP to "Viaje a velocidad luz entre las estrellas.",
     S_TUNNEL to "Túnel de hexágonos que avanza con el ritmo.",
     S_BLOCKS to "Cuadrícula de bloques que se encienden."
-)
+) + EXTRA_OPTIONS
 
-private const val TAU = 6.2831855f
+internal const val TAU = 6.2831855f
 
 // ---------------------------------------------------------------------------
 // Estado de las animaciones (partículas, estrellas, historial...)
@@ -107,6 +107,7 @@ private const val TAU = 6.2831855f
 
 class VizState {
     var aspect = 1.8f
+    val extra = VizExtra()
 
     // Acelerador de partículas (coordenadas: y de -1 a 1, x de -aspect a aspect)
     val pN = 170
@@ -182,6 +183,7 @@ class VizState {
     /** Avanza solo la simulación que necesita el estilo elegido. */
     fun step(dt: Float, style: String) {
         val a = AudioAnalyzer
+        extra.step(dt, style, aspect)
         when (style) {
             S_PARTICLES -> stepParticles(dt)
             S_WARP -> stepWarp(dt)
@@ -282,7 +284,7 @@ class VizState {
     }
 }
 
-private fun pseudo(i: Int, salt: Int): Float {
+internal fun pseudo(i: Int, salt: Int): Float {
     val r = sin(i * 12.9898f + salt * 78.233f) * 43758.5453f
     return r - floor(r)
 }
@@ -345,7 +347,7 @@ fun VisualizerBars(
             S_WARP -> drawWarp(state)
             S_TUNNEL -> drawTunnel(state)
             S_BLOCKS -> drawBlocks(state)
-            else -> drawWaveSpectrum(state)
+            else -> if (!drawExtraStyle(style, state)) drawWaveSpectrum(state)
         }
     }
 }
@@ -391,15 +393,15 @@ fun SeekSlider(
 // Utilidades de dibujo
 // ---------------------------------------------------------------------------
 
-private fun hsv(h: Float, s: Float = 0.85f, v: Float = 1f): Color {
+internal fun hsv(h: Float, s: Float = 0.85f, v: Float = 1f): Color {
     val hh = ((h % 360f) + 360f) % 360f
     return Color(android.graphics.Color.HSVToColor(floatArrayOf(hh, s, v)))
 }
 
-private fun mix(a: Color, b: Color, t: Float): Color = lerp(a, b, t.coerceIn(0f, 1f))
+internal fun mix(a: Color, b: Color, t: Float): Color = lerp(a, b, t.coerceIn(0f, 1f))
 
 /** Resplandor suave (mezcla aditiva). */
-private fun DrawScope.glow(c: Offset, r: Float, color: Color, a: Float = 1f) {
+internal fun DrawScope.glow(c: Offset, r: Float, color: Color, a: Float = 1f) {
     if (r < 1f || a <= 0.01f) return
     drawCircle(
         brush = Brush.radialGradient(
@@ -413,7 +415,7 @@ private fun DrawScope.glow(c: Offset, r: Float, color: Color, a: Float = 1f) {
     )
 }
 
-private fun DrawScope.neonLine(a: Offset, b: Offset, color: Color, width: Float, alpha: Float = 1f) {
+internal fun DrawScope.neonLine(a: Offset, b: Offset, color: Color, width: Float, alpha: Float = 1f) {
     drawLine(
         color = color.copy(alpha = 0.16f * alpha),
         start = a, end = b,
@@ -430,7 +432,7 @@ private fun DrawScope.neonLine(a: Offset, b: Offset, color: Color, width: Float,
     )
 }
 
-private fun DrawScope.neonPath(path: Path, color: Color, width: Float, alpha: Float = 1f) {
+internal fun DrawScope.neonPath(path: Path, color: Color, width: Float, alpha: Float = 1f) {
     drawPath(
         path = path,
         color = color.copy(alpha = 0.14f * alpha),

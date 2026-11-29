@@ -26,7 +26,7 @@ la 1.5 porque hacía que la app se cerrara al abrir.)
 - Color de tarjetas y Color de fondo: color fijo (25 colores, en una fila
   con desplazamiento para que ninguno se corte) + deslizador de
   transparencia 0-100%, guardados en el teléfono (DataStore).
-- Visualización con 20 estilos (ver "Novedades de la 2.6"), elegibles en
+- Visualización con 50 estilos (ver "Novedades de la 2.7"), elegibles en
   Ajustes > Visualización con vista previa en vivo y guardados en el
   teléfono (DataStore). Al girar el teléfono a horizontal, la visualización ocupa
   toda la pantalla; al pulsar cualquier lugar aparecen/desaparecen los
@@ -179,6 +179,23 @@ la 1.5 porque hacía que la app se cerrara al abrir.)
   respaldo (sin mezclar modos: el paisaje del video viejo no sale mientras
   suena una canción nueva), y al volver a carpetas la notificación se
   vuelve a publicar con la carátula.
+
+## Novedades de la 2.7 (50 visualizaciones, correcciones de video)
+
+- 30 estilos nuevos (50 en total), con mucho neón y figuras: Hexágonos
+  neón, Cuadrados concéntricos, Mosaico de triángulos, Triángulo fractal,
+  Estrellas giratorias, Cubo neón 3D, Esfera de puntos, Toroide 3D,
+  Lissajous, Espirógrafo, Rosa polar, Lluvia de diamantes, Polígonos
+  giratorios, Láseres, Synthwave, Relámpagos, Lluvia neón, Ondas
+  expansivas, Electrocardiograma, Fuegos artificiales, Cometas, Burbujas
+  de luz, Sol neón, Cortinas aurora, Constelación, Píldoras, Doble hélice,
+  Radar, Copo de nieve neón e Infinito neón. Código en Visualizers2.kt.
+- Video en pantalla vertical (estilo TikTok): los videos horizontales
+  ahora inician en modo Normal y los verticales en Rellenar, sin tener que
+  cambiarlo a mano. Si eliges un modo tú, se respeta.
+- El botón de rotar ya no aparece en la pantalla vertical.
+- Al terminar un video (o canción), el botón de play lo reinicia desde el
+  principio sin mover la barra.
 
 ## Novedades de la 2.6 (20 visualizaciones estilo Windows, audio real sin permiso, correcciones)
 
