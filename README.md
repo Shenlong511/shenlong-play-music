@@ -180,6 +180,28 @@ la 1.5 porque hacía que la app se cerrara al abrir.)
   suena una canción nueva), y al volver a carpetas la notificación se
   vuelve a publicar con la carátula.
 
+## Novedades de la 2.8 (donación con corazón, atrás en videos, pantalla encendida, colores, diseño)
+
+- El botón de girar pantalla ya no está en la app: el giro solo se
+  activa o desactiva con "Permitir giro de pantalla" en Ajustes. En su
+  lugar hay un botón de corazón (en la barra principal, en la
+  visualización horizontal y en el video horizontal) que abre la
+  Donación. "Donación" se quitó del menú de Ajustes. Para ver la
+  visualización horizontal, gira el teléfono (con el giro permitido);
+  atrás vuelve a vertical.
+- En Videos, el botón atrás ya no regresa a Música: solo se cambia con el
+  botón música/video. Atrás sigue regresando de carpetas/listas/video.
+- La pantalla no se apaga mientras suena música en la visualización
+  horizontal, ni durante un video a pantalla completa (sin permisos
+  nuevos).
+- Colores de tarjetas, fondo, letras y carpetas: los tonos ahora
+  coinciden con su nombre (Azul, Amarillo, Rosa, Fucsia, Turquesa, Lima,
+  etc.) y hay una opción nueva "Multicolor" (arcoíris en tarjetas, fondo y
+  carpetas; las letras cambian de tono poco a poco).
+- Interfaz más moderna: tema con esquinas más redondeadas, tarjetas con
+  sombra suave, carátulas con degradado, menú de Ajustes con iconos y
+  botones circulares.
+
 ## Novedades de la 2.7 (50 visualizaciones, correcciones de video)
 
 - 30 estilos nuevos (50 en total), con mucho neón y figuras: Hexágonos

@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.core.view.WindowCompat
@@ -69,6 +71,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Pause
@@ -93,6 +101,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -311,29 +321,30 @@ class PlaylistStore(private val context: Context) {
 // ---------------------------------------------------------------------------
 
 val CardColorOptions: List<Pair<String, Color>> = listOf(
+    "Multicolor" to MultiColor,
     "Blanco" to Color.White,
     "Claro" to LightBg,
-    "Azul" to NeonBlue,
+    "Azul" to Color(0xFF1565FF),
     "Índigo" to Color(0xFF3F51B5),
     "Azul marino" to Color(0xFF000080),
-    "Celeste" to Color(0xFF4FC3F7),
-    "Turquesa" to Color(0xFF00BCD4),
+    "Celeste" to Color(0xFF87CEFA),
+    "Turquesa" to Color(0xFF40E0D0),
     "Verde" to NeonGreen,
-    "Esmeralda" to Color(0xFF00C853),
-    "Lima" to Color(0xFF8BC34A),
-    "Amarillo neón" to Color(0xFFCCFF00),
-    "Amarillo" to NeonYellow,
-    "Dorado" to Color(0xFFFFD700),
-    "Naranja" to NeonOrange,
-    "Coral" to Color(0xFFFF7F50),
-    "Rojo" to NeonRed,
+    "Esmeralda" to Color(0xFF50C878),
+    "Lima" to Color(0xFF8FD400),
+    "Amarillo neón" to Color(0xFFDFFF00),
+    "Amarillo" to Color(0xFFFFEE00),
+    "Dorado" to Color(0xFFFFC700),
+    "Naranja" to Color(0xFFFF8000),
+    "Coral" to Color(0xFFFF6F61),
+    "Rojo" to Color(0xFFE60000),
     "Vino" to Color(0xFF800020),
-    "Rosa" to NeonPink,
+    "Rosa" to Color(0xFFFF8FB8),
     "Rosa neón" to Color(0xFFFF2E9A),
-    "Fucsia" to Color(0xFFE040FB),
+    "Fucsia" to Color(0xFFFF00FF),
     "Lavanda" to Color(0xFFB57EDC),
-    "Morado" to NeonPurple,
-    "Marrón" to Color(0xFF795548),
+    "Morado" to Color(0xFF8E24AA),
+    "Marrón" to Color(0xFF8B5A2B),
     "Gris" to Color(0xFF9E9E9E),
     "Negro" to Color.Black
 )
@@ -1553,7 +1564,29 @@ class MainActivity : ComponentActivity() {
         // v1.5: Cast quitado — en la 1.4 hacía que la app se cerrara al
         // abrir en el teléfono de Fran, así que la transmisión a TV
         // queda desactivada hasta encontrar una forma segura de ponerla.
-        setContent { ShenlongPlayMusicApp() }
+        setContent {
+            // (v2.8) Tema moderno: esquinas más redondeadas y colores
+            // morados; los colores de tarjetas, fondo y letras elegidos
+            // en Ajustes siguen mandando.
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = NeonPurple,
+                    secondary = NeonPink,
+                    background = LightBg,
+                    surface = Color.White,
+                    surfaceVariant = Color(0xFFF1EAFB)
+                ),
+                shapes = Shapes(
+                    extraSmall = RoundedCornerShape(12.dp),
+                    small = RoundedCornerShape(14.dp),
+                    medium = RoundedCornerShape(18.dp),
+                    large = RoundedCornerShape(22.dp),
+                    extraLarge = RoundedCornerShape(28.dp)
+                )
+            ) {
+                ShenlongPlayMusicApp()
+            }
+        }
     }
 
     override fun onUserLeaveHint() {
@@ -1924,7 +1957,9 @@ fun ShenlongPlayMusicApp() {
     // como color de texto principal (LocalContentColor) en la vista
     // vertical. Por defecto "Negro", el color de texto de siempre.
     val textColor = CardColorOptions.firstOrNull { it.first == textColorName }?.second ?: Color.Black
-    val appText = textColor.copy(alpha = (1f - textTransparency).coerceIn(0f, 1f))
+    val multiHue = rememberMultiHue(isMulti(textColor))
+    val appText = (if (isMulti(textColor)) multiHue else textColor)
+        .copy(alpha = (1f - textTransparency).coerceIn(0f, 1f))
     // Color de las carpetas (v1.8): color fijo + transparencia, aplicado
     // al icono de las carpetas de música y de video. Por defecto
     // "Verde", el color que ya tenían las carpetas de música.
@@ -2118,6 +2153,11 @@ fun ShenlongPlayMusicApp() {
     // pantalla completa: el video llena toda la pantalla sin bandas.
     // En vertical sin pantalla completa el video se ve arriba en tamaño
     // normal, estilo YouTube (v1.4), con la lista debajo.
+    // Donación (v2.8): se muestra aquí, antes de las pantallas a
+    // pantalla completa, para que el corazón funcione en todas.
+    if (showDonation) {
+        DonationDialog(onClose = { showDonation = false })
+    }
     if (playingVideo != null && (isLandscape || videoVerticalFullscreen)) {
         VideoPlayerScreen(
             isLandscape = isLandscape,
@@ -2131,7 +2171,7 @@ fun ShenlongPlayMusicApp() {
             // video como antes, porque ahí no hay vista normal a la que volver.
             onClose = { if (!isLandscape && videoVerticalFullscreen) exitVideoVerticalFullscreen() else closeVideoScreen() },
             onStop = { stopVideoScreen() },
-            onRotate = { if (isLandscape) rotateToPortrait() else rotateToLandscape() }
+            onDonate = { showDonation = true }
         )
         return
     }
@@ -2161,7 +2201,7 @@ fun ShenlongPlayMusicApp() {
             },
             onToggleShuffle = { PlayerManager.toggleShuffle() },
             onCycleRepeat = { PlayerManager.cycleRepeat() },
-            onRotate = { rotateToPortrait() }
+            onDonate = { showDonation = true }
         )
         return
     }
@@ -2176,7 +2216,7 @@ fun ShenlongPlayMusicApp() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(appBg)
+            .fillBg(appBg, RectangleShape)
     ) {
         // Video en vertical (v1.4): estilo YouTube, arriba en tamaño
         // normal (16:9) con la lista debajo. Solo en horizontal (o con
@@ -2207,11 +2247,12 @@ fun ShenlongPlayMusicApp() {
                 selectedFolder != null -> selectedFolder = null
                 selectedPlaylist != null -> selectedPlaylist = null
                 selectedVideoFolder != null -> selectedVideoFolder = null
-                showFolders || showEq || showPlaylists || showVideos -> {
+                // (v2.8) Atrás ya no saca de Videos a Música: se sale de
+                // Videos solo con el botón de cambio música/video.
+                showFolders || showEq || showPlaylists -> {
                     showFolders = false
                     showEq = false
                     showPlaylists = false
-                    showVideos = false
                 }
                 playingVideo != null -> closeVideoScreen()
                 else -> {
@@ -2288,14 +2329,8 @@ fun ShenlongPlayMusicApp() {
                                 onDismissRequest = { showSettingsMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Donación", fontSize = 14.sp) },
-                                    onClick = {
-                                        showDonation = true
-                                        showSettingsMenu = false
-                                    }
-                                )
-                                DropdownMenuItem(
                                     text = { Text("Buscar", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showVideos = false; showFolders = false; showEq = false
                                         showPlaylists = false
@@ -2306,6 +2341,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Todas las canciones", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showFolders = false; showEq = false; showPlaylists = false
                                         showVideos = false
@@ -2315,6 +2351,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Listas de reproducción", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.PlaylistPlay, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showPlaylists = true; showFolders = false; showEq = false
                                         showVideos = false
@@ -2324,6 +2361,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Videos", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showVideos = true; showFolders = false; showEq = false
                                         showPlaylists = false
@@ -2335,6 +2373,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Color de tarjetas", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showCardColorDialog = true
                                         showSettingsMenu = false
@@ -2342,6 +2381,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Color de fondo", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showBgColorDialog = true
                                         showSettingsMenu = false
@@ -2349,6 +2389,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Color de letras", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showTextColorDialog = true
                                         showSettingsMenu = false
@@ -2356,6 +2397,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Color de carpetas", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showFolderColorDialog = true
                                         showSettingsMenu = false
@@ -2370,6 +2412,12 @@ fun ShenlongPlayMusicApp() {
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            Icon(
+                                                Icons.Default.ScreenRotation,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
                                             Text(
                                                 text = "Permitir giro de pantalla",
                                                 fontSize = 14.sp,
@@ -2391,6 +2439,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Visualización", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showVizStyleDialog = true
                                         showSettingsMenu = false
@@ -2398,6 +2447,7 @@ fun ShenlongPlayMusicApp() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Ecualizador", fontSize = 14.sp) },
+                                    leadingIcon = { Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(20.dp)) },
                                     onClick = {
                                         showEq = true; showFolders = false; showPlaylists = false
                                         showVideos = false
@@ -2432,20 +2482,17 @@ fun ShenlongPlayMusicApp() {
                                 }
                             }
                         )
-                        // Giro de pantalla: en vertical gira a horizontal
-                        // para ver la visualización a pantalla completa.
-                        // Si el giro está desactivado en Ajustes, el botón
-                        // no aparece (v1.3).
-                        if (rotationAllowed) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            TransportIconButton(
-                                icon = Icons.Default.ScreenRotation,
-                                description = "Ver a pantalla completa",
-                                color = NeonGreen,
-                                selected = false,
-                                onClick = { rotateToLandscape() }
-                            )
-                        }
+                        // Donación (v2.8): el corazón ocupa el lugar del
+                        // botón de girar pantalla (el giro ahora solo se
+                        // activa o desactiva en Ajustes).
+                        Spacer(modifier = Modifier.width(6.dp))
+                        TransportIconButton(
+                            icon = Icons.Default.Favorite,
+                            description = "Donación",
+                            color = NeonPink,
+                            selected = false,
+                            onClick = { showDonation = true }
+                        )
                         // Cambio rápido música / video (v1.3): un solo
                         // toque cambia entre la lista de música y la de
                         // videos, sin entrar al menú de ajustes. Al
@@ -2565,7 +2612,7 @@ fun ShenlongPlayMusicApp() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .background(cardBg, RoundedCornerShape(12.dp))
+                            .cardSurface(cardBg)
                             .clickable { playingVideo = currentVideo }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2687,7 +2734,7 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 3.dp)
-                                .background(cardBg, RoundedCornerShape(12.dp))
+                                .cardSurface(cardBg)
                                 .clickable { selectedFolder = folder }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -2695,7 +2742,7 @@ fun ShenlongPlayMusicApp() {
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .background(folderBg, RoundedCornerShape(8.dp)),
+                                    .fillBg(folderBg, RoundedCornerShape(12.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -2777,20 +2824,20 @@ fun ShenlongPlayMusicApp() {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 3.dp)
-                                    .background(cardBg, RoundedCornerShape(12.dp))
+                                    .cardSurface(cardBg)
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
-                                        .background(folderColor.copy(alpha = 0.25f), RoundedCornerShape(8.dp)),
+                                        .fillBg(folderColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Default.Folder,
                                         contentDescription = null,
-                                        tint = folderColor,
+                                        tint = solidTint(folderColor),
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -2864,7 +2911,7 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 3.dp)
-                                .background(cardBg, RoundedCornerShape(12.dp))
+                                .cardSurface(cardBg)
                                 .clickable { selectedPlaylist = pl.name }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -2955,7 +3002,7 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 3.dp)
-                                .background(cardBg, RoundedCornerShape(12.dp))
+                                .cardSurface(cardBg)
                                 .clickable { PlayerManager.playSong(song, playlistSongs, context) }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -2999,7 +3046,7 @@ fun ShenlongPlayMusicApp() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 3.dp)
-                            .background(cardBg, RoundedCornerShape(12.dp))
+                            .cardSurface(cardBg)
                             .clickable {
                                 PlayerManager.playSong(song, visibleSongs, context)
                             }
@@ -3009,7 +3056,7 @@ fun ShenlongPlayMusicApp() {
                         Box(
                             modifier = Modifier
                                 .size(36.dp)
-                                .background(neon, RoundedCornerShape(8.dp)),
+                                .background(Brush.linearGradient(listOf(neon, neon.copy(alpha = 0.55f))), RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -3081,7 +3128,7 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 3.dp)
-                                .background(cardBg, RoundedCornerShape(12.dp))
+                                .cardSurface(cardBg)
                                 .clickable { selectedVideoFolder = folder }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -3089,7 +3136,7 @@ fun ShenlongPlayMusicApp() {
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .background(folderBg, RoundedCornerShape(8.dp)),
+                                    .fillBg(folderBg, RoundedCornerShape(12.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -3152,20 +3199,20 @@ fun ShenlongPlayMusicApp() {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp, vertical = 3.dp)
-                                        .background(cardBg, RoundedCornerShape(12.dp))
+                                        .cardSurface(cardBg)
                                         .padding(horizontal = 16.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
-                                            .background(folderColor.copy(alpha = 0.25f), RoundedCornerShape(8.dp)),
+                                            .fillBg(folderColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Default.Folder,
                                             contentDescription = null,
-                                            tint = folderColor,
+                                            tint = solidTint(folderColor),
                                             modifier = Modifier.size(24.dp)
                                         )
                                     }
@@ -3208,7 +3255,7 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 3.dp)
-                                .background(cardBg, RoundedCornerShape(12.dp))
+                                .cardSurface(cardBg)
                                 .clickable {
                                     PlayerManager.playVideo(context, video, selectedVideoVideos)
                                     playingVideo = video
@@ -3243,7 +3290,7 @@ fun ShenlongPlayMusicApp() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 3.dp)
-                            .background(cardBg, RoundedCornerShape(12.dp))
+                            .cardSurface(cardBg)
                             .clickable { PlayerManager.playSong(song, visibleSongs, context) }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -3346,9 +3393,6 @@ fun ShenlongPlayMusicApp() {
         }
 
         // ---- Diálogo de color de tarjetas: color fijo + transparencia ----
-        if (showDonation) {
-            DonationDialog(onClose = { showDonation = false })
-        }
 
         if (showCardColorDialog) {
             AlertDialog(
@@ -3394,7 +3438,7 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .background(cardBg, RoundedCornerShape(12.dp)),
+                                .cardSurface(cardBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(text = "Así se ven las tarjetas", fontSize = 12.sp)
@@ -3452,7 +3496,7 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .background(appBg, RoundedCornerShape(12.dp)),
+                                .fillBg(appBg, RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(text = "Así se ve el fondo", fontSize = 12.sp)
@@ -3511,7 +3555,7 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .background(appBg, RoundedCornerShape(12.dp)),
+                                .fillBg(appBg, RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(text = "Así se ven las letras", fontSize = 12.sp, color = appText)
@@ -3571,14 +3615,14 @@ fun ShenlongPlayMusicApp() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .background(cardBg, RoundedCornerShape(12.dp)),
+                                .cardSurface(cardBg),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Spacer(modifier = Modifier.width(12.dp))
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .background(folderBg, RoundedCornerShape(8.dp)),
+                                    .fillBg(folderBg, RoundedCornerShape(12.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -3734,8 +3778,8 @@ fun TransportIconButton(
         modifier = Modifier
             .size(48.dp)
             .background(
-                if (selected) color.copy(alpha = 0.20f) else Color.Transparent,
-                RoundedCornerShape(24.dp)
+                if (selected) color.copy(alpha = 0.20f) else unselectedTint.copy(alpha = 0.06f),
+                CircleShape
             )
     ) {
         Icon(
@@ -3767,6 +3811,16 @@ fun ActionIconButton(
     }
 }
 
+/** Mantiene la pantalla encendida mientras [on] sea true (v2.8). No pide permisos. */
+@Composable
+fun KeepScreenOn(on: Boolean) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(on) {
+        view.keepScreenOn = on
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
 @Composable
 fun FullscreenVisualizer(
     song: Song?,
@@ -3783,8 +3837,9 @@ fun FullscreenVisualizer(
     onStop: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
-    onRotate: () -> Unit
+    onDonate: () -> Unit
 ) {
+    KeepScreenOn(isPlaying)
     var showControls by remember { mutableStateOf(true) }
     // Los controles se esconden solos a los 3 segundos; al pulsar
     // cualquier lugar de la pantalla vuelven a aparecer.
@@ -3830,13 +3885,14 @@ fun FullscreenVisualizer(
                             color = Color.LightGray
                         )
                     }
-                    // En horizontal, el mismo giro vuelve a vertical.
+                    // (v2.8) Donación; para volver a vertical se usa atrás
+                    // o se gira el teléfono.
                     TransportIconButton(
-                        icon = Icons.Default.ScreenRotation,
-                        description = "Volver a vertical",
+                        icon = Icons.Default.Favorite,
+                        description = "Donación",
                         color = Color.White,
                         selected = true,
-                        onClick = onRotate
+                        onClick = onDonate
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
@@ -4359,11 +4415,12 @@ fun VideoPlayerScreen(
     onCycleResizeMode: () -> Unit,
     onClose: () -> Unit,
     onStop: () -> Unit,
-    onRotate: () -> Unit
+    onDonate: () -> Unit
 ) {
     val context = LocalContext.current
     val video by PlayerManager.currentVideo.collectAsState()
     val isPlaying by PlayerManager.isPlaying.collectAsState()
+    KeepScreenOn(isPlaying && !isInPip)
     val positionMs by PlayerManager.positionMs.collectAsState()
     val durationMs by PlayerManager.durationMs.collectAsState()
     var showControls by remember { mutableStateOf(true) }
@@ -4456,11 +4513,11 @@ fun VideoPlayerScreen(
                     if (isLandscape) {
                         Spacer(modifier = Modifier.width(6.dp))
                         TransportIconButton(
-                            icon = Icons.Default.ScreenRotation,
-                            description = "Girar pantalla",
+                            icon = Icons.Default.Favorite,
+                            description = "Donación",
                             color = Color.White,
                             selected = true,
-                            onClick = onRotate
+                            onClick = onDonate
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
@@ -4562,7 +4619,7 @@ fun NowPlayingCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .background(cardColor, RoundedCornerShape(12.dp))
+            .cardSurface(cardColor)
             .padding(12.dp)
     ) {
         Text(text = "Sonando ahora", fontSize = 12.sp, color = NeonPink, fontWeight = FontWeight.Bold)
@@ -4673,7 +4730,7 @@ fun ColorPickerRow(
                         color = if (selected) Color.Black else Color.Gray,
                         shape = CircleShape
                     )
-                    .background(color, CircleShape)
+                    .fillBg(color, CircleShape)
                     .clickable { onSelect(name) }
             )
         }
@@ -4696,7 +4753,7 @@ fun EqualizerPanel(
         modifier = Modifier
             .fillMaxWidth()
             .padding(16.dp)
-            .background(cardColor, RoundedCornerShape(12.dp))
+            .cardSurface(cardColor)
             .padding(16.dp)
     ) {
         Row(
